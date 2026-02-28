@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { playEndChime, playStartChime } from '../utils/sound'
 import { todayKey } from '../utils/wellness'
 import { type ProfileMeta, type TodoItem } from '../utils/profile'
+import { apiUrl } from '../utils/api'
 
 function formatTime(s: number) {
   const m = Math.floor(s / 60)
@@ -29,7 +30,7 @@ export default function PomodoroTimer({ user, token, onRequireLogin }: Props) {
         return
       }
       try {
-        const response = await fetch('/api/meta', { headers: { authorization: `Bearer ${token}` } })
+        const response = await fetch(apiUrl('/api/meta'), { headers: { authorization: `Bearer ${token}` } })
         if (!response.ok) return
         const payload = await response.json()
         const meta: ProfileMeta = payload.meta || {}
@@ -70,7 +71,7 @@ export default function PomodoroTimer({ user, token, onRequireLogin }: Props) {
 
     const minutes = currentPreset.current / 60
     if (user && token) {
-      fetch('/api/logs', {method:'POST', headers:{'content-type':'application/json', authorization:`Bearer ${token}`}, body: JSON.stringify({date: todayKey(), type:'pomodoro', value: minutes})}).catch(e=>console.error(e))
+      fetch(apiUrl('/api/logs'), {method:'POST', headers:{'content-type':'application/json', authorization:`Bearer ${token}`}, body: JSON.stringify({date: todayKey(), type:'pomodoro', value: minutes})}).catch(e=>console.error(e))
       if (selectedTaskId) {
         void persistTaskProgress(selectedTaskId, false)
       }
@@ -84,7 +85,7 @@ export default function PomodoroTimer({ user, token, onRequireLogin }: Props) {
     if (!user || !token) return onRequireLogin?.()
     const nextTodoMap = { ...todoMap, [todayKey()]: nextTodos }
     setTodoMap(nextTodoMap)
-    await fetch('/api/meta', {
+    await fetch(apiUrl('/api/meta'), {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
       body: JSON.stringify({ meta: { todosByDate: nextTodoMap } }),

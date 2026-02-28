@@ -10,9 +10,13 @@
     "start": "node server/index.js",
     "start:client": "vite",
     "server": "node server/index.js",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:open": "npx cap open android",
     "postinstall": "npm --prefix server install"
   },
   "dependencies": {
+    "@capacitor/android": "^8.1.0",
+    "@capacitor/core": "^8.1.0",
     "@vitejs/plugin-react": "^4.0.0",
     "chart.js": "^4.5.1",
     "react": "^18.2.0",
@@ -21,6 +25,7 @@
     "vite": "^7.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.1.0",
     "@types/react": "^18.0.0",
     "@types/react-dom": "^18.0.0",
     "esbuild": "^0.27.3",

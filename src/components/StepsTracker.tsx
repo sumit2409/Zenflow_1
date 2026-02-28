@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { apiUrl } from '../utils/api'
 
 type Props = { user: string | null; token?: string | null; onRequireLogin?: () => void }
 
@@ -16,8 +17,8 @@ export default function StepsTracker({ user, token, onRequireLogin }: Props) {
       if (!user || !token) return
       try {
         const [logsRes, metaRes] = await Promise.all([
-          fetch('/api/logs', {headers:{authorization:`Bearer ${token}`}}),
-          fetch('/api/meta', {headers:{authorization:`Bearer ${token}`}})
+          fetch(apiUrl('/api/logs'), {headers:{authorization:`Bearer ${token}`}}),
+          fetch(apiUrl('/api/meta'), {headers:{authorization:`Bearer ${token}`}})
         ])
         if (logsRes.ok) {
           const jl = await logsRes.json()
@@ -48,7 +49,7 @@ export default function StepsTracker({ user, token, onRequireLogin }: Props) {
     })
     if (!user || !token) return
     try {
-      await fetch('/api/logs', {
+      await fetch(apiUrl('/api/logs'), {
         method:'POST',
         headers:{'content-type':'application/json', authorization:`Bearer ${token}`},
         body: JSON.stringify({date, type:'steps', value})
@@ -74,7 +75,7 @@ export default function StepsTracker({ user, token, onRequireLogin }: Props) {
   const saveGoal = (nextGoal: number) => {
     setGoal(nextGoal)
     if (!user || !token) return
-    fetch('/api/meta', {
+    fetch(apiUrl('/api/meta'), {
       method:'POST',
       headers:{'content-type':'application/json', authorization:`Bearer ${token}`},
       body: JSON.stringify({meta:{goal: nextGoal}})

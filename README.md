@@ -55,6 +55,16 @@ npm run start --prefix server
 
 3. With the server running (default port 4000), the frontend will call the API at `/api/*` for login and persisting logs.
 
+Frontend API configuration:
+
+- Web development can keep using the local Vite proxy.
+- Android and deployed web builds should set `VITE_API_BASE_URL` to your hosted backend origin, for example:
+
+```powershell
+$env:VITE_API_BASE_URL = 'https://your-backend.onrender.com'
+npm run build
+```
+
 Notes:
 - This is a minimal local demo backend. It stores data in `server/data.json` when MongoDB is unavailable and uses JWTs for session tokens.
 - For production use, replace with a proper database and secure secrets.
@@ -123,6 +133,36 @@ Render will:
 - build frontend (`dist`)
 - run `node server/index.js`
 - serve both frontend and `/api/*` from one URL
+
+## Android App
+
+This repo is now set up for Capacitor Android.
+
+1. Build the web app with your deployed backend URL:
+
+```powershell
+$env:VITE_API_BASE_URL = 'https://your-backend.onrender.com'
+npm run build
+```
+
+2. Sync the web build into the Android project:
+
+```powershell
+npm run android:sync
+```
+
+3. Open the Android project in Android Studio:
+
+```powershell
+npm run android:open
+```
+
+4. In Android Studio, let Gradle sync and run the app on an emulator or phone.
+
+Notes:
+- Do not point Android at `/api`; mobile builds need a real backend URL.
+- MongoDB Atlas is only the database. The Express server still needs to be deployed somewhere like Render.
+- Capacitor config lives in `capacitor.config.ts`, and the generated native project is under `android/`.
 
 ### 3. Verify
 

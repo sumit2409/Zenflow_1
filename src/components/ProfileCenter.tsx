@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { todayKey } from '../utils/wellness'
 import { type ProfileMeta, type TodoItem } from '../utils/profile'
+import { apiUrl } from '../utils/api'
 
 type Props = { user: string | null; token?: string | null; onRequireLogin?: () => void }
 
@@ -17,7 +18,7 @@ export default function ProfileCenter({ user, token, onRequireLogin }: Props) {
     async function load() {
       if (!user || !token) return
       try {
-        const response = await fetch('/api/meta', { headers: { authorization: `Bearer ${token}` } })
+        const response = await fetch(apiUrl('/api/meta'), { headers: { authorization: `Bearer ${token}` } })
         if (!response.ok) return
         const payload = await response.json()
         const nextMeta = payload.meta || {}
@@ -43,7 +44,7 @@ export default function ProfileCenter({ user, token, onRequireLogin }: Props) {
     if (!user || !token) return onRequireLogin?.()
     setSaveNote('Saving...')
     try {
-      await fetch('/api/meta', {
+      await fetch(apiUrl('/api/meta'), {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
         body: JSON.stringify({ meta: partial }),

@@ -25,6 +25,7 @@ import {
   type WellnessMeta,
 } from '../utils/wellness'
 import { type ProfileMeta } from '../utils/profile'
+import { apiUrl } from '../utils/api'
 import OnboardingChecklist from './OnboardingChecklist'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend)
@@ -107,8 +108,8 @@ export default function Dashboard({ onSelect, user, token }: Props) {
       try {
         setIsLoading(true)
         const [logsRes, metaRes] = await Promise.all([
-          fetch('/api/logs', { headers: { authorization: `Bearer ${token}` } }),
-          fetch('/api/meta', { headers: { authorization: `Bearer ${token}` } }),
+          fetch(apiUrl('/api/logs'), { headers: { authorization: `Bearer ${token}` } }),
+          fetch(apiUrl('/api/meta'), { headers: { authorization: `Bearer ${token}` } }),
         ])
 
         if (logsRes.ok) {
@@ -150,7 +151,7 @@ export default function Dashboard({ onSelect, user, token }: Props) {
   async function persistMeta(partial: WellnessMeta) {
     setMeta(prev => ({ ...prev, ...partial }))
     if (!user || !token) return
-    await fetch('/api/meta', {
+    await fetch(apiUrl('/api/meta'), {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
       body: JSON.stringify({ meta: partial }),

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { playStartChime, playVictoryFanfare } from '../utils/sound'
 import { todayKey } from '../utils/wellness'
 import { type ProfileMeta } from '../utils/profile'
+import { apiUrl } from '../utils/api'
 
 type Props = { user: string | null; token?: string | null; onRequireLogin?: () => void }
 
@@ -44,7 +45,7 @@ export default function BrainArcade({ user, token, onRequireLogin }: Props) {
     async function load() {
       if (!user || !token) return
       try {
-        const response = await fetch('/api/meta', { headers: { authorization: `Bearer ${token}` } })
+        const response = await fetch(apiUrl('/api/meta'), { headers: { authorization: `Bearer ${token}` } })
         if (!response.ok) return
         const payload = await response.json()
         setMeta(payload.meta || {})
@@ -88,7 +89,7 @@ export default function BrainArcade({ user, token, onRequireLogin }: Props) {
   async function persistMeta(partial: Partial<ProfileMeta>) {
     setMeta((prev) => ({ ...prev, ...partial }))
     if (!user || !token) return
-    await fetch('/api/meta', {
+    await fetch(apiUrl('/api/meta'), {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
       body: JSON.stringify({ meta: partial }),
@@ -97,7 +98,7 @@ export default function BrainArcade({ user, token, onRequireLogin }: Props) {
 
   async function logArcade(type: string, value: number) {
     if (!user || !token) return
-    await fetch('/api/logs', {
+    await fetch(apiUrl('/api/logs'), {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
       body: JSON.stringify({ date: todayKey(), type, value }),

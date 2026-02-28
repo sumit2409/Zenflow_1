@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { getDailyPuzzle, isCellLocked, isSolved, toGrid, updateGridValue, type SudokuDifficulty } from '../utils/sudoku'
 import { todayKey } from '../utils/wellness'
 import { playStartChime, playVictoryFanfare } from '../utils/sound'
+import { apiUrl } from '../utils/api'
 
 type Props = { user: string | null; token?: string | null; onRequireLogin?: () => void }
 
@@ -27,7 +28,7 @@ export default function SudokuTrainer({ user, token, onRequireLogin }: Props) {
         return
       }
       try {
-        const response = await fetch('/api/logs', { headers: { authorization: `Bearer ${token}` } })
+        const response = await fetch(apiUrl('/api/logs'), { headers: { authorization: `Bearer ${token}` } })
         if (!response.ok) return
         const payload = await response.json()
         const doneToday = (payload.logs || []).some((entry: any) => entry.date === todayKey() && entry.type === `sudoku-${difficulty}` && entry.value >= 1)
@@ -48,7 +49,7 @@ export default function SudokuTrainer({ user, token, onRequireLogin }: Props) {
   async function persistSolve() {
     if (!user || !token) return onRequireLogin?.()
     try {
-      await fetch('/api/logs', {
+      await fetch(apiUrl('/api/logs'), {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
         body: JSON.stringify({ date: todayKey(), type: `sudoku-${difficulty}`, value: 1 }),

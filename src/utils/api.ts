@@ -1,0 +1,6 @@
+const configuredBaseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '')
+
+export function apiUrl(path: string) {
+  if (!configuredBaseUrl) return path
+  return `${configuredBaseUrl}${path}`
+}

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { createMeditationAmbience, playEndChime, playStartChime } from '../utils/sound'
+import { apiUrl } from '../utils/api'
 
 function todayKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`
@@ -44,7 +45,7 @@ export default function MeditationTimer({ user, token, onRequireLogin }: Props) 
 
     const minutes = currentPreset.current / 60
     if (user && token) {
-      fetch('/api/logs', {method:'POST', headers:{'content-type':'application/json', authorization:`Bearer ${token}`}, body: JSON.stringify({date: todayKey(), type:'meditation', value: minutes})}).catch(e=>console.error(e))
+      fetch(apiUrl('/api/logs'), {method:'POST', headers:{'content-type':'application/json', authorization:`Bearer ${token}`}, body: JSON.stringify({date: todayKey(), type:'meditation', value: minutes})}).catch(e=>console.error(e))
     } else {
       onRequireLogin?.()
     }

@@ -1,196 +1,185 @@
-import React from 'react'
+import React, { useMemo, useState } from 'react'
+import type { GoalIntent } from '../types/experience'
 
 type Props = {
-  onPrimaryCta: () => void
+  onOpenAuth: (mode: 'login' | 'register', goal?: GoalIntent) => void
 }
 
-const problemCards = [
+const goalOptions: Array<{
+  id: GoalIntent
+  label: string
+  prompt: string
+  reply: string
+  route: string
+  rooms: string[]
+  timeline: string
+}> = [
   {
-    title: 'Scattered attention',
-    problem: 'You open your laptop to work and end up in five tabs, three chats, and zero momentum.',
-    mechanism: 'Zenflow turns tasks, focus sessions, and mental resets into one guided daily loop.',
-    outcome: 'You recover concentration faster and convert intention into visible progress.',
+    id: 'focus',
+    label: 'Focus better',
+    prompt: 'I keep getting distracted and want to lock in.',
+    reply: 'Then we should start with task-linked focus blocks and a lighter dashboard so you can move from intention to output fast.',
+    route: 'Start with Focus Room + task queue + end-of-day proof.',
+    rooms: ['Focus Room', 'Profile Queue', 'Dashboard'],
+    timeline: 'Best first session: 25 minutes',
   },
   {
-    title: 'Passive stimulation',
-    problem: 'Scrolling makes your brain busy but not sharper.',
-    mechanism: 'Brain-training rooms like Sudoku and the arcade replace passive drift with active recall and reaction.',
-    outcome: 'You leave breaks feeling more awake, not more foggy.',
+    id: 'calm',
+    label: 'Feel calmer',
+    prompt: 'My head is noisy and I need to slow down.',
+    reply: 'Then the better path is lower-friction breathing, short rituals, and a quieter first session so the app feels restorative instead of demanding.',
+    route: 'Start with Calm Room + intention + one gentle task.',
+    rooms: ['Calm Room', 'Intention Card', 'Dashboard'],
+    timeline: 'Best first session: 8 minutes',
   },
   {
-    title: 'No closure',
-    problem: 'Days feel full, but it is hard to see what actually moved forward.',
-    mechanism: 'Tasks link directly to focus sessions, journaling, and reward loops.',
-    outcome: 'You finish the day with evidence, not guilt.',
+    id: 'consistency',
+    label: 'Build routine',
+    prompt: 'I start strong but I never stay consistent.',
+    reply: 'Then we optimize for visible streaks, small daily wins, and rewards that make coming back feel earned.',
+    route: 'Start with Dashboard rituals + reward loop + one repeatable habit.',
+    rooms: ['Dashboard', 'Reward Shelf', 'Onboarding'],
+    timeline: 'Best first session: 12 minutes',
+  },
+  {
+    id: 'recovery',
+    label: 'Stop doomscrolling',
+    prompt: 'I want breaks that wake me up instead of frying my brain.',
+    reply: 'Then we swap passive scrolling for active resets like Sudoku, reaction training, and short breathing windows.',
+    route: 'Start with Brain Arcade + Sudoku + short reset loop.',
+    rooms: ['Brain Arcade', 'Mind Puzzle', 'Calm Room'],
+    timeline: 'Best first session: 10 minutes',
   },
 ]
 
 const faqs = [
   {
-    question: 'What do I do first after signing up?',
-    answer: 'Set one intention, add 1 to 3 meaningful tasks, then start your first focus block. That is the fastest path to value.',
+    question: 'What does the concierge actually do?',
+    answer: 'It asks what outcome you want, then recommends the shortest starting path through Zenflow instead of dumping every feature on screen.',
   },
   {
-    question: 'Do I need to use every room every day?',
-    answer: 'No. Zenflow is designed for progressive disclosure. Start with focus + tasks, then add calm, puzzles, and journaling when they help.',
+    question: 'Do I need to use every room?',
+    answer: 'No. The point of the new flow is to narrow the experience to what matters first, then widen it after the first useful session.',
   },
   {
-    question: 'Is my data private?',
-    answer: 'Your account data is scoped to your login, and sensitive values are stored behind your authenticated API session. The product avoids social exposure by design.',
+    question: 'Will my progress stay attached to my account?',
+    answer: 'Yes. Your rituals, journal state, and rewards stay tied to your authenticated account session.',
   },
 ]
 
-export default function MarketingLanding({ onPrimaryCta }: Props) {
+export default function MarketingLanding({ onOpenAuth }: Props) {
+  const [selectedGoal, setSelectedGoal] = useState<GoalIntent>('focus')
+  const selectedPlan = useMemo(
+    () => goalOptions.find((goal) => goal.id === selectedGoal) || goalOptions[0],
+    [selectedGoal],
+  )
+
   return (
-    <>
-      <section className="marketing-hero fade-rise">
-        <div className="marketing-copy">
-          <div className="eyebrow">Designed to fight digital brain rot</div>
-          <h1>Turn distracted days into deep work, sharper thinking, and cleaner endings.</h1>
+    <div className="landing-shell">
+      <section className="welcome-stage fade-rise">
+        <div className="welcome-copy card">
+          <div className="eyebrow">A calmer start for distracted people</div>
+          <h1>Tell Zenflow what you want, and it will shape the first session around that.</h1>
           <p className="lead">
-            Zenflow combines focus, planning, journaling, and brain-training into one calm system that helps you do meaningful work instead of endlessly reacting.
+            The old experience asked users to decipher the product alone. The new one starts with a concierge conversation, a recommended path, and an auth flow that never hides below the viewport.
           </p>
           <div className="hero-actions">
-            <button className="primary-cta" onClick={onPrimaryCta}>Create my first reset ritual</button>
-            <span className="cta-note">Free to start. No credit card. First win in under 3 minutes.</span>
+            <button className="primary-cta" onClick={() => onOpenAuth('register', selectedPlan.id)}>Start my recommended setup</button>
+            <button className="ghost-btn" onClick={() => onOpenAuth('login', selectedPlan.id)}>I already have an account</button>
           </div>
-        </div>
-        <div className="credibility-card card">
-          <div className="section-kicker">Used for</div>
-          <div className="credibility-grid">
+          <div className="landing-metrics">
             <div>
-              <strong>Deep work</strong>
-              <span>Task-linked Pomodoro flow</span>
+              <strong>1 goal</strong>
+              <span>chosen before account creation</span>
             </div>
             <div>
-              <strong>Mental resets</strong>
-              <span>Breath, Sudoku, and arcade micro-recovery</span>
+              <strong>3 rooms</strong>
+              <span>recommended instead of showing all five at once</span>
             </div>
             <div>
-              <strong>Daily closure</strong>
-              <span>Journal, completed tasks, and reward feedback</span>
+              <strong>{selectedPlan.timeline}</strong>
+              <span>for the first meaningful win</span>
             </div>
           </div>
-          <blockquote className="testimonial">
-            “It feels less like another productivity app and more like a system that brings my mind back online.”
-          </blockquote>
         </div>
-      </section>
 
-      <section className="trust-strip fade-rise" aria-label="Credibility">
-        <div className="trust-metric">
-          <strong>3 min</strong>
-          <span>to first meaningful action</span>
-        </div>
-        <div className="trust-metric">
-          <strong>1 loop</strong>
-          <span>tasks, focus, reflection, reward</span>
-        </div>
-        <div className="trust-metric">
-          <strong>5 rooms</strong>
-          <span>for focus, calm, planning, and cognition</span>
-        </div>
-      </section>
-
-      <section className="marketing-section fade-rise">
-        <div className="section-heading-block">
-          <div className="section-kicker">Why it converts</div>
-          <h2>Built around outcomes, not feature clutter</h2>
-          <p>Each card explains the user problem, the mechanism inside Zenflow, and the result they can expect.</p>
-        </div>
-        <div className="problem-grid">
-          {problemCards.map((card) => (
-            <article key={card.title} className="problem-card card">
-              <h3>{card.title}</h3>
-              <p><strong>Problem:</strong> {card.problem}</p>
-              <p><strong>Mechanism:</strong> {card.mechanism}</p>
-              <p><strong>Outcome:</strong> {card.outcome}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="marketing-section fade-rise">
-        <div className="section-heading-block">
-          <div className="section-kicker">How it works</div>
-          <h2>Start narrow, then let the product widen only when useful</h2>
-        </div>
-        <div className="how-grid">
-          <article className="how-card card">
-            <strong>1. Choose today&apos;s direction</strong>
-            <span>Write one intention and add a small number of important tasks.</span>
-          </article>
-          <article className="how-card card">
-            <strong>2. Attach action to focus</strong>
-            <span>Start a focus block tied to a real task so each session counts for something concrete.</span>
-          </article>
-          <article className="how-card card">
-            <strong>3. Reset without rotting</strong>
-            <span>Use breathing, Sudoku, or arcade resets to recover attention instead of losing it.</span>
-          </article>
-        </div>
-      </section>
-
-      <section className="marketing-section fade-rise">
-        <div className="section-heading-block">
-          <div className="section-kicker">How to start</div>
-          <h2>Free to begin, useful on day one</h2>
-        </div>
-        <div className="start-card card">
-          <div>
-            <strong>Create your account</strong>
-            <span>Unlock your private rooms, checklist, and saved progress.</span>
+        <aside className="concierge-card card">
+          <div className="section-kicker">Zenflow concierge</div>
+          <div className="chat-thread" aria-live="polite">
+            <div className="chat-bubble bot">
+              What are you trying to change first?
+            </div>
+            {goalOptions.map((goal) => (
+              <button
+                key={goal.id}
+                type="button"
+                className={`goal-chip ${goal.id === selectedPlan.id ? 'active' : ''}`}
+                onClick={() => setSelectedGoal(goal.id)}
+              >
+                {goal.label}
+              </button>
+            ))}
+            <div className="chat-bubble user">
+              {selectedPlan.prompt}
+            </div>
+            <div className="chat-bubble bot accent">
+              {selectedPlan.reply}
+            </div>
           </div>
-          <div>
-            <strong>Finish the 3-step setup</strong>
-            <span>Intention, tasks, and first focus ritual.</span>
-          </div>
-          <div>
-            <strong>Claim your first reward</strong>
-            <span>Visible progress creates the retention loop without manipulation.</span>
-          </div>
-          <button className="primary-cta" onClick={onPrimaryCta}>Create my first reset ritual</button>
-        </div>
-      </section>
 
-      <section className="marketing-section fade-rise">
-        <div className="faq-grid">
-          <div>
-            <div className="section-kicker">FAQ</div>
-            <h2>Clear answers reduce hesitation</h2>
-            <div className="faq-list">
-              {faqs.map((faq) => (
-                <article key={faq.question} className="faq-card card">
-                  <strong>{faq.question}</strong>
-                  <p>{faq.answer}</p>
-                </article>
+          <div className="concierge-plan">
+            <strong>{selectedPlan.route}</strong>
+            <div className="plan-tags">
+              {selectedPlan.rooms.map((room) => (
+                <span key={room}>{room}</span>
               ))}
             </div>
+            <button className="primary-cta" onClick={() => onOpenAuth('register', selectedPlan.id)}>
+              Build this setup
+            </button>
           </div>
-          <aside className="trust-card card">
-            <div className="section-kicker">Privacy and trust</div>
-            <h3>Designed to be persuasive without being manipulative</h3>
-            <ul className="trust-list">
-              <li>Single-account private workspace</li>
-              <li>Reward loops framed as reinforcement, not pressure</li>
-              <li>Clear feedback on save, loading, and completion states</li>
-              <li>Accessible navigation and reduced-motion support</li>
-            </ul>
-          </aside>
-        </div>
+        </aside>
       </section>
 
-      <footer className="site-footer fade-rise">
+      <section className="experience-grid fade-rise">
+        {goalOptions.map((goal) => (
+          <article key={goal.id} className={`experience-card card ${goal.id === selectedPlan.id ? 'highlight' : ''}`}>
+            <div className="section-kicker">Recommended path</div>
+            <h3>{goal.label}</h3>
+            <p>{goal.route}</p>
+            <div className="plan-tags">
+              {goal.rooms.map((room) => (
+                <span key={room}>{room}</span>
+              ))}
+            </div>
+          </article>
+        ))}
+      </section>
+
+      <section className="faq-grid fade-rise">
         <div>
-          <strong>Zenflow</strong>
-          <span>Mindful focus software for people who want to think clearly again.</span>
+          <div className="section-kicker">New onboarding</div>
+          <h2>Instead of feature overload, the app now starts with a short conversation.</h2>
+          <div className="faq-list">
+            {faqs.map((faq) => (
+              <article key={faq.question} className="faq-card card">
+                <strong>{faq.question}</strong>
+                <p>{faq.answer}</p>
+              </article>
+            ))}
+          </div>
         </div>
-        <div className="footer-links">
-          <a href="mailto:hello@zenflow.app">Contact</a>
-          <a href="#privacy">Privacy</a>
-          <a href="#terms">Terms</a>
-        </div>
-      </footer>
-    </>
+        <aside className="trust-card card">
+          <div className="section-kicker">What changed</div>
+          <h3>Cleaner public UX, stronger auth, better first-run guidance</h3>
+          <ul className="trust-list">
+            <li>Goal-first entry instead of a generic landing wall</li>
+            <li>Scroll-safe auth sheet for long registration forms</li>
+            <li>Tailored CTA copy based on what the user wants</li>
+            <li>Guided path into focus, calm, routine, or recovery flows</li>
+          </ul>
+        </aside>
+      </section>
+    </div>
   )
 }

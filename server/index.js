@@ -4,43 +4,176 @@ const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
 const cors = require('cors')
 const mongoose = require('mongoose')
+const fs = require('fs')
+const path = require('path')
 
 const JWT_SECRET = process.env.ZENFLOW_SECRET || 'dev-secret'
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/zenflow'
 const isProduction = process.env.NODE_ENV === 'production'
 
-// Fallback to file storage if MongoDB is not available
-const DATA_FILE = require('path').join(__dirname, 'data.json')
+const DATA_FILE = path.join(__dirname, 'data.json')
+const LOGIN_WINDOW_MS = 15 * 60 * 1000
+const MAX_LOGIN_ATTEMPTS = 5
+const LOCKOUT_MS = 10 * 60 * 1000
+const loginAttempts = new Map()
+
 let useFileStorage = false
 
-// Mongoose models (defined but used only when connected)
-const userSchema = new mongoose.Schema({ username: {type:String, unique:true}, password: String, created: Number })
+const userSchema = new mongoose.Schema({
+  username: { type: String, unique: true },
+  usernameLower: { type: String, unique: true },
+  email: { type: String, unique: true, sparse: true },
+  emailLower: { type: String, unique: true, sparse: true },
+  fullName: String,
+  password: String,
+  created: Number,
+  lastLoginAt: Number,
+  loginCount: { type: Number, default: 0 },
+})
 const logSchema = new mongoose.Schema({ user: String, date: String, type: String, value: Number })
 const metaSchema = new mongoose.Schema({ user: String, meta: mongoose.Schema.Types.Mixed })
 
-let User, Log, Meta
+let User
+let Log
+let Meta
 
-async function connectDb(){
+function normalizeUsername(username) {
+  return String(username || '').trim()
+}
+
+function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase()
+}
+
+function sanitizeFullName(fullName) {
+  return String(fullName || '').trim().replace(/\s+/g, ' ')
+}
+
+function validateRegistration({ username, email, fullName, password, confirmPassword }) {
+  const cleanUsername = normalizeUsername(username)
+  const cleanEmail = normalizeEmail(email)
+  const cleanFullName = sanitizeFullName(fullName)
+
+  if (!cleanFullName || cleanFullName.length < 2) {
+    return { error: 'full name must be at least 2 characters', data: null }
+  }
+  if (!/^[a-zA-Z0-9_]{3,20}$/.test(cleanUsername)) {
+    return { error: 'username must be 3 to 20 characters using letters, numbers, or underscores', data: null }
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return { error: 'enter a valid email address', data: null }
+  }
+  if (String(password || '').length < 8) {
+    return { error: 'password must be at least 8 characters', data: null }
+  }
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+    return { error: 'password must include uppercase, lowercase, and a number', data: null }
+  }
+  if (confirmPassword !== undefined && password !== confirmPassword) {
+    return { error: 'password confirmation does not match', data: null }
+  }
+
+  return {
+    error: null,
+    data: {
+      username: cleanUsername,
+      usernameLower: cleanUsername.toLowerCase(),
+      email: cleanEmail,
+      emailLower: cleanEmail,
+      fullName: cleanFullName,
+      password: String(password || ''),
+    },
+  }
+}
+
+function readData() {
+  if (!fs.existsSync(DATA_FILE)) {
+    fs.writeFileSync(DATA_FILE, JSON.stringify({ users: {}, logs: {}, meta: {} }, null, 2), 'utf8')
+  }
+  return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))
+}
+
+function writeData(data) {
+  fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), 'utf8')
+}
+
+function genToken(username) {
+  return jwt.sign({ username }, JWT_SECRET, { expiresIn: '7d' })
+}
+
+function buildAccount(user) {
+  if (!user) return null
+  return {
+    username: user.username,
+    fullName: user.fullName || user.username,
+    email: user.email || '',
+    created: user.created || null,
+    lastLoginAt: user.lastLoginAt || null,
+    loginCount: Number(user.loginCount || 0),
+  }
+}
+
+function getAttemptKey(req, identifier) {
+  return `${req.ip || 'unknown'}:${String(identifier || '').toLowerCase()}`
+}
+
+function getThrottleState(key) {
+  const entry = loginAttempts.get(key)
+  if (!entry) return null
+  if (entry.lockUntil && entry.lockUntil > Date.now()) {
+    return { locked: true, remainingMs: entry.lockUntil - Date.now() }
+  }
+  if (entry.firstAttemptAt && Date.now() - entry.firstAttemptAt > LOGIN_WINDOW_MS) {
+    loginAttempts.delete(key)
+    return null
+  }
+  return { locked: false, entry }
+}
+
+function registerFailedAttempt(key) {
+  const now = Date.now()
+  const current = loginAttempts.get(key)
+  if (!current || now - current.firstAttemptAt > LOGIN_WINDOW_MS) {
+    loginAttempts.set(key, { count: 1, firstAttemptAt: now, lockUntil: 0 })
+    return
+  }
+
+  current.count += 1
+  if (current.count >= MAX_LOGIN_ATTEMPTS) {
+    current.lockUntil = now + LOCKOUT_MS
+  }
+  loginAttempts.set(key, current)
+}
+
+function clearFailedAttempts(key) {
+  loginAttempts.delete(key)
+}
+
+async function connectDb() {
   if (isProduction && !process.env.MONGODB_URI) {
     console.error('MONGODB_URI is required in production.')
     process.exit(1)
   }
-  try{
-    await mongoose.connect(MONGODB_URI, {useNewUrlParser:true, useUnifiedTopology:true})
+
+  try {
+    await mongoose.connect(MONGODB_URI)
     User = mongoose.model('User', userSchema)
     Log = mongoose.model('Log', logSchema)
     Meta = mongoose.model('Meta', metaSchema)
     console.log('Connected to MongoDB')
     useFileStorage = false
-  }catch(err){
+  } catch (err) {
     if (isProduction) {
       console.error('MongoDB connection failed in production:', err.message)
       process.exit(1)
     }
     console.warn('MongoDB connection failed, falling back to file storage:', err.message)
     useFileStorage = true
-    // ensure data file exists
-    try{ if (!require('fs').existsSync(DATA_FILE)) require('fs').writeFileSync(DATA_FILE, JSON.stringify({users:{},logs:{},meta:{}},null,2)) }catch(e){console.error('Failed to create data file', e)}
+    try {
+      readData()
+    } catch (fileErr) {
+      console.error('Failed to initialize data file', fileErr)
+    }
   }
 }
 
@@ -50,151 +183,279 @@ const app = express()
 app.use(cors())
 app.use(bodyParser.json())
 
-function genToken(username){ return jwt.sign({username}, JWT_SECRET, {expiresIn: '7d'}) }
-
-function authMiddleware(req,res,next){
+function authMiddleware(req, res, next) {
   const auth = req.headers.authorization
-  if (!auth) return res.status(401).json({error:'missing auth'})
+  if (!auth) return res.status(401).json({ error: 'missing auth' })
   const parts = auth.split(' ')
-  if (parts.length !== 2) return res.status(401).json({error:'bad auth'})
-  const token = parts[1]
+  if (parts.length !== 2) return res.status(401).json({ error: 'bad auth' })
+
   try {
-    const payload = jwt.verify(token, JWT_SECRET)
+    const payload = jwt.verify(parts[1], JWT_SECRET)
     req.user = payload.username
     next()
-  } catch(e){ return res.status(401).json({error:'invalid token'}) }
+  } catch (error) {
+    return res.status(401).json({ error: 'invalid token' })
+  }
 }
 
-app.post('/api/register', async (req,res) => {
-  const {username, password} = req.body||{}
-  if (!username || !password) return res.status(400).json({error:'username and password required'})
-  try{
+function findFileUser(data, identifier) {
+  const normalized = String(identifier || '').trim().toLowerCase()
+  if (!normalized) return null
+
+  const byUsername = data.users[identifier]
+  if (byUsername) return { key: identifier, user: byUsername }
+
+  const match = Object.entries(data.users).find(([username, user]) => {
+    const usernameLower = String(user.usernameLower || username).toLowerCase()
+    const emailLower = String(user.emailLower || user.email || '').toLowerCase()
+    return usernameLower === normalized || emailLower === normalized
+  })
+
+  if (!match) return null
+  return { key: match[0], user: match[1] }
+}
+
+async function findDbUser(identifier) {
+  const normalized = String(identifier || '').trim()
+  const lowered = normalized.toLowerCase()
+  return User.findOne({
+    $or: [{ usernameLower: lowered }, { emailLower: lowered }, { username: normalized }],
+  }).exec()
+}
+
+app.post('/api/register', async (req, res) => {
+  const validation = validateRegistration(req.body || {})
+  if (validation.error) return res.status(400).json({ error: validation.error })
+
+  const { username, usernameLower, email, emailLower, fullName, password } = validation.data
+
+  try {
     if (useFileStorage) {
-      const fs = require('fs')
-      const data = JSON.parse(fs.readFileSync(DATA_FILE,'utf8'))
-      if (data.users[username]) return res.status(409).json({error:'user exists'})
-      const hash = bcrypt.hashSync(password, 8)
-      data.users[username] = {password: hash, created: Date.now()}
-      fs.writeFileSync(DATA_FILE, JSON.stringify(data,null,2),'utf8')
+      const data = readData()
+      if (data.users[username]) return res.status(409).json({ error: 'username already exists' })
+      const emailTaken = Object.values(data.users).some((user) => String(user.emailLower || '').toLowerCase() === emailLower)
+      if (emailTaken) return res.status(409).json({ error: 'email already exists' })
+
+      const created = Date.now()
+      data.users[username] = {
+        username,
+        usernameLower,
+        email,
+        emailLower,
+        fullName,
+        password: bcrypt.hashSync(password, 10),
+        created,
+        lastLoginAt: created,
+        loginCount: 1,
+      }
+      writeData(data)
+
       const token = genToken(username)
-      return res.json({username, token})
+      return res.json({ username, token, account: buildAccount(data.users[username]) })
     }
-    const exists = await User.findOne({username}).exec()
-    if (exists) return res.status(409).json({error:'user exists'})
-    const hash = bcrypt.hashSync(password, 8)
-    const u = new User({username, password: hash, created: Date.now()})
-    await u.save()
+
+    const existing = await User.findOne({
+      $or: [{ usernameLower }, { emailLower }],
+    }).exec()
+    if (existing) {
+      const conflictField = existing.emailLower === emailLower ? 'email already exists' : 'username already exists'
+      return res.status(409).json({ error: conflictField })
+    }
+
+    const created = Date.now()
+    const user = new User({
+      username,
+      usernameLower,
+      email,
+      emailLower,
+      fullName,
+      password: bcrypt.hashSync(password, 10),
+      created,
+      lastLoginAt: created,
+      loginCount: 1,
+    })
+    await user.save()
+
     const token = genToken(username)
-    res.json({username, token})
-  }catch(e){ console.error(e); res.status(500).json({error:'server error'}) }
+    return res.json({ username, token, account: buildAccount(user.toObject()) })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({ error: 'server error' })
+  }
 })
 
-app.post('/api/login', async (req,res) => {
-  const {username, password} = req.body||{}
-  if (!username || !password) return res.status(400).json({error:'username and password required'})
-  try{
+app.post('/api/login', async (req, res) => {
+  const identifier = String(req.body?.identifier || req.body?.username || '').trim()
+  const password = String(req.body?.password || '')
+  if (!identifier || !password) {
+    return res.status(400).json({ error: 'email or username and password required' })
+  }
+
+  const attemptKey = getAttemptKey(req, identifier)
+  const throttle = getThrottleState(attemptKey)
+  if (throttle?.locked) {
+    const retryAfterMinutes = Math.ceil(throttle.remainingMs / 60000)
+    return res.status(429).json({ error: `too many attempts, try again in about ${retryAfterMinutes} minute(s)` })
+  }
+
+  try {
     if (useFileStorage) {
-      const fs = require('fs')
-      const data = JSON.parse(fs.readFileSync(DATA_FILE,'utf8'))
-      const user = data.users[username]
-      if (!user) return res.status(401).json({error:'invalid credentials'})
-      const ok = bcrypt.compareSync(password, user.password)
-      if (!ok) return res.status(401).json({error:'invalid credentials'})
-      const token = genToken(username)
-      return res.json({username, token})
+      const data = readData()
+      const match = findFileUser(data, identifier)
+      if (!match) {
+        registerFailedAttempt(attemptKey)
+        return res.status(401).json({ error: 'invalid credentials' })
+      }
+
+      const ok = bcrypt.compareSync(password, match.user.password)
+      if (!ok) {
+        registerFailedAttempt(attemptKey)
+        return res.status(401).json({ error: 'invalid credentials' })
+      }
+
+      clearFailedAttempts(attemptKey)
+      match.user.lastLoginAt = Date.now()
+      match.user.loginCount = Number(match.user.loginCount || 0) + 1
+      writeData(data)
+
+      const token = genToken(match.key)
+      return res.json({ username: match.key, token, account: buildAccount(match.user) })
     }
-    const user = await User.findOne({username}).exec()
-    if (!user) return res.status(401).json({error:'invalid credentials'})
+
+    const user = await findDbUser(identifier)
+    if (!user) {
+      registerFailedAttempt(attemptKey)
+      return res.status(401).json({ error: 'invalid credentials' })
+    }
+
     const ok = bcrypt.compareSync(password, user.password)
-    if (!ok) return res.status(401).json({error:'invalid credentials'})
-    const token = genToken(username)
-    res.json({username, token})
-  }catch(e){ console.error(e); res.status(500).json({error:'server error'}) }
+    if (!ok) {
+      registerFailedAttempt(attemptKey)
+      return res.status(401).json({ error: 'invalid credentials' })
+    }
+
+    clearFailedAttempts(attemptKey)
+    user.lastLoginAt = Date.now()
+    user.loginCount = Number(user.loginCount || 0) + 1
+    await user.save()
+
+    const token = genToken(user.username)
+    return res.json({ username: user.username, token, account: buildAccount(user.toObject()) })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({ error: 'server error' })
+  }
 })
 
-app.get('/api/me', authMiddleware, (req,res)=>{
-  res.json({username: req.user})
-})
-
-app.get('/api/logs', authMiddleware, async (req,res)=>{
-  try{
+app.get('/api/me', authMiddleware, async (req, res) => {
+  try {
     if (useFileStorage) {
-      const fs = require('fs')
-      const data = JSON.parse(fs.readFileSync(DATA_FILE,'utf8'))
-      // file logs stored by user/date type mapping; convert to array
+      const data = readData()
+      const user = data.users[req.user]
+      if (!user) return res.status(404).json({ error: 'user not found' })
+      return res.json({ username: req.user, account: buildAccount(user) })
+    }
+
+    const user = await User.findOne({ username: req.user }).exec()
+    if (!user) return res.status(404).json({ error: 'user not found' })
+    return res.json({ username: user.username, account: buildAccount(user.toObject()) })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({ error: 'server error' })
+  }
+})
+
+app.get('/api/logs', authMiddleware, async (req, res) => {
+  try {
+    if (useFileStorage) {
+      const data = readData()
       const arr = []
       const userLogs = data.logs[req.user] || {}
-      Object.entries(userLogs).forEach(([date,types])=>{
-        Object.entries(types).forEach(([type,val])=>{
-          arr.push({date,type,value:val})
+      Object.entries(userLogs).forEach(([date, types]) => {
+        if (typeof types === 'number') {
+          arr.push({ date, type: 'legacy', value: types })
+          return
+        }
+        Object.entries(types).forEach(([type, val]) => {
+          arr.push({ date, type, value: val })
         })
       })
-      return res.json({logs: arr})
+      return res.json({ logs: arr })
     }
-    const docs = await Log.find({user: req.user}).exec()
-    // return as array
-    const arr = docs.map(d=>({date:d.date,type:d.type,value:d.value}))
-    res.json({logs: arr})
-  }catch(e){ console.error(e); res.status(500).json({error:'server error'}) }
+
+    const docs = await Log.find({ user: req.user }).exec()
+    const arr = docs.map((doc) => ({ date: doc.date, type: doc.type, value: doc.value }))
+    return res.json({ logs: arr })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({ error: 'server error' })
+  }
 })
 
-app.post('/api/logs', authMiddleware, async (req,res)=>{
-  const {date, type, value} = req.body||{}
-  if (!date || !type) return res.status(400).json({error:'date and type required'})
-  try{
+app.post('/api/logs', authMiddleware, async (req, res) => {
+  const { date, type, value } = req.body || {}
+  if (!date || !type) return res.status(400).json({ error: 'date and type required' })
+
+  try {
     if (useFileStorage) {
-      const fs = require('fs')
-      const data = JSON.parse(fs.readFileSync(DATA_FILE,'utf8'))
+      const data = readData()
       data.logs[req.user] = data.logs[req.user] || {}
       data.logs[req.user][date] = data.logs[req.user][date] || {}
       data.logs[req.user][date][type] = Number(value) || 0
-      fs.writeFileSync(DATA_FILE, JSON.stringify(data,null,2),'utf8')
-      return res.json({ok:true})
+      writeData(data)
+      return res.json({ ok: true })
     }
-    await Log.findOneAndUpdate({user: req.user, date, type}, {value: Number(value)||0}, {upsert:true}).exec()
-    res.json({ok:true})
-  }catch(e){ console.error(e); res.status(500).json({error:'server error'}) }
+
+    await Log.findOneAndUpdate({ user: req.user, date, type }, { value: Number(value) || 0 }, { upsert: true }).exec()
+    return res.json({ ok: true })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({ error: 'server error' })
+  }
 })
 
-app.get('/api/meta', authMiddleware, async (req,res)=>{
-  try{
+app.get('/api/meta', authMiddleware, async (req, res) => {
+  try {
     if (useFileStorage) {
-      const fs = require('fs')
-      const data = JSON.parse(fs.readFileSync(DATA_FILE,'utf8'))
-      return res.json({meta: data.meta[req.user] || {}})
+      const data = readData()
+      return res.json({ meta: data.meta[req.user] || {} })
     }
-    const m = await Meta.findOne({user: req.user}).exec()
-    res.json({meta: m ? m.meta : {}})
-  }catch(e){ console.error(e); res.status(500).json({error:'server error'}) }
+
+    const meta = await Meta.findOne({ user: req.user }).exec()
+    return res.json({ meta: meta ? meta.meta : {} })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({ error: 'server error' })
+  }
 })
 
-app.post('/api/meta', authMiddleware, async (req,res)=>{
-  const {meta} = req.body||{}
-  try{
+app.post('/api/meta', authMiddleware, async (req, res) => {
+  const { meta } = req.body || {}
+  try {
     if (useFileStorage) {
-      const fs = require('fs')
-      const data = JSON.parse(fs.readFileSync(DATA_FILE,'utf8'))
-      data.meta[req.user] = {...(data.meta[req.user] || {}), ...(meta || {})}
-      fs.writeFileSync(DATA_FILE, JSON.stringify(data,null,2),'utf8')
-      return res.json({ok:true})
+      const data = readData()
+      data.meta[req.user] = { ...(data.meta[req.user] || {}), ...(meta || {}) }
+      writeData(data)
+      return res.json({ ok: true })
     }
-    const existing = await Meta.findOne({user: req.user}).exec()
-    const mergedMeta = {...(existing ? existing.meta : {}), ...(meta || {})}
-    await Meta.findOneAndUpdate({user: req.user}, {meta: mergedMeta}, {upsert:true}).exec()
-    res.json({ok:true})
-  }catch(e){ console.error(e); res.status(500).json({error:'server error'}) }
+
+    const existing = await Meta.findOne({ user: req.user }).exec()
+    const mergedMeta = { ...(existing ? existing.meta : {}), ...(meta || {}) }
+    await Meta.findOneAndUpdate({ user: req.user }, { meta: mergedMeta }, { upsert: true }).exec()
+    return res.json({ ok: true })
+  } catch (error) {
+    console.error(error)
+    return res.status(500).json({ error: 'server error' })
+  }
 })
 
-// serve frontend build when available
 if (process.env.NODE_ENV === 'production') {
-  const path = require('path');
-  const buildDir = path.join(__dirname, '..', 'dist');
-  app.use(express.static(buildDir));
-  // respond to any other routes with index.html
+  const buildDir = path.join(__dirname, '..', 'dist')
+  app.use(express.static(buildDir))
   app.get('*', (req, res) => {
-    res.sendFile(path.join(buildDir, 'index.html'));
-  });
+    res.sendFile(path.join(buildDir, 'index.html'))
+  })
 }
 
 const port = process.env.PORT || 4000
-app.listen(port, ()=> console.log('Zenflow server running on', port))
+app.listen(port, () => console.log('Zenflow server running on', port))
